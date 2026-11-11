@@ -15,8 +15,11 @@ function useSystemTheme(): Theme {
   return system;
 }
 
-/** ライト／ダークの切り替え。最初は OS の設定に従い、押すと反対側を選んで覚える。図は押した先の配色を表す。 */
-export function ThemeToggle() {
+/**
+ * ライト／ダークの切り替え。最初は OS の設定に従い、押すと反対側を選んで覚える。図は押した先の配色を表す。
+ * `showLabel` は、メニューの中のように、図に文字を添えて出すとき。名前（aria-label）は同じ。
+ */
+export function ThemeToggle({ showLabel = false }: { showLabel?: boolean } = {}) {
   const [choice, setChoice] = useState<Theme | null>(() => readTheme(themeStorage()));
   const system = useSystemTheme();
   useEffect(() => applyTheme(choice), [choice]);
@@ -32,6 +35,7 @@ export function ThemeToggle() {
   return (
     <button type="button" className="theme-toggle" aria-label={label} title={label} onClick={choose}>
       <Icon name={next === "dark" ? "moon" : "sun"} />
+      {showLabel && label}
     </button>
   );
 }

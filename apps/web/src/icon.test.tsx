@@ -43,4 +43,10 @@ describe("Icon", () => {
   it("ごみ箱と閉じる（×）は別の図", () => {
     expect(draw("trash").innerHTML).not.toBe(draw("close").innerHTML);
   });
+
+  it("メニュー（ハンバーガー）は、横線 3 本の 1 つの線でできている", () => {
+    const paths = draw("menu").querySelectorAll("path");
+    expect(paths).toHaveLength(1);
+    expect(paths[0]!.getAttribute("d")!.match(/M/g)).toHaveLength(3);
+  });
 });

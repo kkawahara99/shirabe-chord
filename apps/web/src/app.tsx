@@ -18,17 +18,18 @@ import {
   type Shape,
   type Tension,
 } from "@shirabe-chord/core";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AuthControl } from "./auth-control.tsx";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { AuthControl, AuthNotice } from "./auth-control.tsx";
 import { readAuthConfig, type AuthConfig } from "./auth-config.ts";
 import { AuthProvider } from "./auth-context.tsx";
 import { displayQuality, displaySymbol, displayTension } from "./display-symbol.ts";
-import { Icon } from "./icon.tsx";
+import { Icon, type IconName } from "./icon.tsx";
 import type { ImportedScore } from "./import-score.ts";
 import { parseLoginReturn } from "./login.ts";
 import { handPositionLabel } from "./hand-position-label.ts";
 import { pinMarksOf, readSnapshot, restorePins, type AfterAction } from "./resume.ts";
 import { normalizeTempo, DEFAULT_TEMPO, MAX_TEMPO, MIN_TEMPO } from "./tempo.ts";
+import { isNarrowNow, useNarrow } from "./use-narrow.ts";
 import { usePlayback } from "./use-playback.ts";
 import { MinePage } from "./mine-page.tsx";
 import { parseRoute } from "./route.ts";
@@ -36,6 +37,8 @@ import { browserStorage } from "./session-store.ts";
 import { ShapePicker } from "./shape-picker.tsx";
 import { ShareDialog } from "./share-dialog.tsx";
 import { SharePage } from "./share-page.tsx";
+import { SheetHandle } from "./sheet-handle.tsx";
+import { SiteMenu } from "./site-menu.tsx";
 import { ThemeToggle } from "./theme-toggle.tsx";
 import { VoicingDiagram } from "./voicing-diagram.tsx";
 
@@ -274,6 +277,37 @@ function ExtrasTab(props: { selection: ChordSelection; onChange: (selection: Cho
 type EditorTab = "chord" | "extras" | "shape";
 const TAB_LABELS: Record<EditorTab, string> = { chord: "コード", extras: "テンション・ベース", shape: "押さえ方" };
 
+/** 「押さえ方の選び方」。幅 1024px 以上は画面の下端（フッター）、スマホ幅はハンバーガーの中に置く。 */
+function HowToChoose() {
+  return (
+    <section aria-label="押さえ方の選び方" className="how">
+      <details>
+        <summary>選び方</summary>
+        <ul>
+          <li>押さえ方は、手の移動が少なくなるように、進行全体で選びます。</li>
+          <li>同じコードが離れて出てきても、同じ押さえ方になるとは限りません（弾きやすい方を優先します）。</li>
+          <li>
+            押さえ方を固定すると、固定したうち最も前のコードの最低フレットから5フレット分に、固定していないコードを収めます。開放弦とミュートは位置に関係なく使います。収まる押さえ方が無いコードだけ、範囲を広げて選びます（「手の位置から外れた押さえ方です」と出ます）。
+          </li>
+          <li>押さえ方は、どのコードでも選び直せます。</li>
+          <li>標準チューニングの右利きのギターを前提にしています。</li>
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+/** 譜面の上の操作。`iconOnly`（スマホ幅）は図だけにして、名前は `aria-label` に残す（docs/adr/0042）。 */
+function ActionButton(props: { icon: IconName; label: string; iconOnly: boolean; disabled?: boolean; onClick: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
+  const { icon, label, iconOnly } = props;
+  return (
+    <button type="button" ref={props.buttonRef} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined} disabled={props.disabled} onClick={props.onClick}>
+      <Icon name={icon} />
+      {!iconOnly && label}
+    </button>
+  );
+}
+
 const DEFAULT_CONFIG = readAuthConfig(import.meta.env);
 
 export type AppProps = {
@@ -294,7 +328,10 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
   const [chords, setChords] = useState<readonly ChordSelection[]>(restored?.chords ?? INITIAL_CHORDS);
   /** 選んでいるコードの番号。パネルを閉じている間も覚えておく。 */
   const [selected, setSelected] = useState(0);
-  const [open, setOpen] = useState(true);
+  const narrow = useNarrow();
+  /** 編集パネルの開閉。最初の状態だけ幅で決め（スマホ幅は閉じる）、表示中に幅が変わっても保つ。 */
+  const [open, setOpen] = useState(() => !isNarrowNow());
+  const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<EditorTab>("chord");
   const [editEpoch, setEditEpoch] = useState(0);
 
@@ -333,15 +370,29 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
 
   const cardButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const handleButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
   /** 描画のあとでフォーカスを移す先。開閉の操作の時点では、移す先の要素がまだ無い（開くとき）か、まだ残っている（閉じるとき）。 */
-  const pendingFocus = useRef<"card" | "close" | "share" | null>(null);
+  const pendingFocus = useRef<"card" | "close" | "handle" | "menu" | "share" | null>(null);
   useEffect(() => {
     if (pendingFocus.current === "card") cardButtons.current[selected]?.focus();
     if (pendingFocus.current === "close") closeButton.current?.focus();
+    if (pendingFocus.current === "handle") handleButton.current?.focus();
+    if (pendingFocus.current === "menu") menuButton.current?.focus();
     if (pendingFocus.current === "share") shareButton.current?.focus(); // ダイアログが閉じて、後ろの画面が操作できるようになってから
     pendingFocus.current = null;
   });
+  // 開いたとき、選択中のカードが編集パネルに隠れないよう見える位置へ（スマホ幅だけ。パネルは譜面の下に並ぶので、譜面が縮む）
+  useEffect(() => {
+    if (!narrow || !open) return;
+    const card = cardButtons.current[selected]?.closest(".step");
+    if (typeof card?.scrollIntoView === "function") card.scrollIntoView({ block: "nearest" });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- 開いたときだけ。選択や幅が変わっても動かさない
+  // 幅が戻ったとき・別の画面へ移ったとき・共有ダイアログが開いたときは、メニューを残さない
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [narrow, route.kind, shareOpen]);
 
   const symbols = chords.map(symbolOf);
   const joined = symbols.join(" ");
@@ -427,8 +478,16 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
     setChords(chords.map((chord, i) => (i === selected ? selection : chord)));
   };
   const closePanel = () => {
-    pendingFocus.current = "card";
+    pendingFocus.current ??= "card"; // 共有ダイアログを閉じたときのフォーカス（"share"）を優先する
     setOpen(false);
+  };
+  const closeMenu = (restoreFocus = true) => {
+    if (restoreFocus) pendingFocus.current = "menu";
+    setMenuOpen(false);
+  };
+  /** スマホ幅の Esc。メニューが開いていればメニューだけ（メニュー側が閉じる）、共有ダイアログが開いている間は何もせず、そのほかはフォーカスがパネルの中のときだけ閉じる。 */
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && narrow && open && !menuOpen && !shareOpen) closePanel();
   };
   const openFromRail = () => {
     pendingFocus.current = "close";
@@ -438,6 +497,11 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
     setSelected(handTarget);
     setTab("shape");
     setOpen(true);
+    if (narrow) {
+      // 押したボタン（メニューの中）が DOM から消えるので、フォーカスはパネルのつまみへ移す（ADR 0022 の帯で開くときと同じ扱い）
+      closeMenu(false);
+      pendingFocus.current = "handle";
+    }
   };
   const closeShare = () => {
     pendingFocus.current = "share";
@@ -450,11 +514,29 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
     setPins(new Map(imported.pins));
     setSelected(0);
     setTab("chord");
-    setOpen(true);
+    if (!narrow) setOpen(true); // スマホ幅では、譜面を見せたいので開かない
     navigate("/");
   };
   /** 共有に送る各コード。記号は鳴らす名前、押さえ方はカポをナットとみなした形。組み立てに失敗しているときは `null`。 */
   const shareChords = shareOpen && result.ok ? symbols.map((symbol, i) => ({ symbol, voicing: result.steps[i]!.voicing })) : null;
+
+  const capoPicker = (
+    <label className="capo-picker">
+      カポ
+      <select value={capo} onChange={(event) => changeCapo(Number(event.target.value))}>
+        {CAPO_FRETS.map((fret) => (
+          <option key={fret} value={fret}>
+            {fret === 0 ? "なし" : fret}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const handPositionButton = (
+    <button type="button" className="hand-button" disabled={!handTargetHasShapes} onClick={showHandPosition}>
+      手の位置：{handPositionLabel(handPosition)}
+    </button>
+  );
 
   const app = (
     <div className="app" inert={shareOpen}>
@@ -463,41 +545,59 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
           <h1>Shirabeコード</h1>
           <p>コード進行から、弾きやすい押さえ方を生成♪</p>
         </div>
-        {route.kind === "home" && (
+        {narrow ? (
+          <SiteMenu open={menuOpen} buttonRef={menuButton} onToggle={() => (menuOpen ? closeMenu() : setMenuOpen(true))} onClose={closeMenu}>
+            {route.kind === "home" && (
+              <>
+                {capoPicker}
+                {handPositionButton}
+                <HowToChoose />
+              </>
+            )}
+            <ThemeToggle showLabel />
+            {config && <AuthControl variant="menu" onOpenMine={() => navigate("/mine")} onSelect={closeMenu} />}
+            {config && (
+              <a href="/privacy.html" onClick={() => closeMenu()}>
+                プライバシーポリシー
+              </a>
+            )}
+          </SiteMenu>
+        ) : (
           <>
-            <label className="capo-picker">
-              カポ
-              <select value={capo} onChange={(event) => changeCapo(Number(event.target.value))}>
-                {CAPO_FRETS.map((fret) => (
-                  <option key={fret} value={fret}>
-                    {fret === 0 ? "なし" : fret}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" className="hand-button" disabled={!handTargetHasShapes} onClick={showHandPosition}>
-              手の位置：{handPositionLabel(handPosition)}
-            </button>
+            {route.kind === "home" && (
+              <>
+                {capoPicker}
+                {handPositionButton}
+              </>
+            )}
+            <ThemeToggle />
+            {config && <AuthControl onOpenMine={() => navigate("/mine")} />}
           </>
         )}
-        <ThemeToggle />
-        {config && <AuthControl onOpenMine={() => navigate("/mine")} />}
       </header>
+      {narrow && config && <AuthNotice />}
       {route.kind === "mine" && <MinePage onHome={() => navigate("/")} onOpen={(id) => navigate(`/s/${id}`)} />}
       {route.kind === "share" && <SharePage key={route.id} id={route.id} onHome={() => navigate("/")} onEdit={bringIn} />}
       {route.kind === "home" && (
         <div className="body">
-          <aside className={open ? "panel" : "panel closed"}>
+          <aside className={open ? "panel" : "panel closed"} onKeyDown={narrow ? onPanelKeyDown : undefined}>
             {open ? (
-              <section aria-labelledby="editor-title" className="editor">
-                <div className="editor-head">
-                  <h2 id="editor-title">{selected + 1}番目のコードを編集</h2>
-                  <span className="editor-symbol">{displaySymbol(symbols[selected]!)}</span>
-                  <button type="button" ref={closeButton} onClick={closePanel}>
-                    <Icon name="close" />
-                    閉じる
-                  </button>
-                </div>
+              <section aria-labelledby={narrow ? undefined : "editor-title"} aria-label={narrow ? "コードの編集" : undefined} className="editor">
+                {narrow ? (
+                  <>
+                    <SheetHandle buttonRef={handleButton} onClose={closePanel} />
+                    <h2 className="editor-symbol">{displaySymbol(symbols[selected]!)}</h2>
+                  </>
+                ) : (
+                  <div className="editor-head">
+                    <h2 id="editor-title">{selected + 1}番目のコードを編集</h2>
+                    <span className="editor-symbol">{displaySymbol(symbols[selected]!)}</span>
+                    <button type="button" ref={closeButton} onClick={closePanel}>
+                      <Icon name="close" />
+                      閉じる
+                    </button>
+                  </div>
+                )}
                 <div role="group" aria-label="編集の項目" className="tabs">
                   {tabs.map((name) => (
                     <button key={name} type="button" aria-pressed={name === shownTab} onClick={() => setTab(name)}>
@@ -519,31 +619,22 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
                 </div>
               </section>
             ) : (
-              <button type="button" className="rail-button" onClick={openFromRail}>
-                編集を開く
-              </button>
+              !narrow && (
+                <button type="button" className="rail-button" onClick={openFromRail}>
+                  編集を開く
+                </button>
+              )
             )}
           </aside>
           <section aria-label="進行の押さえ方" className="score">
             <div className="score-actions">
-              <button type="button" disabled={!result.ok} onClick={() => window.print()}>
-                <Icon name="print" />
-                印刷
-              </button>
+              <ActionButton icon="print" label="印刷" iconOnly={narrow} disabled={!result.ok} onClick={() => window.print()} />
               {config && (
-                <button type="button" ref={shareButton} disabled={!result.ok} onClick={() => setShareOpen(true)}>
-                  <Icon name="share" />
-                  共有する
-                </button>
+                <ActionButton icon="share" label="共有する" iconOnly={narrow} buttonRef={shareButton} disabled={!result.ok} onClick={() => setShareOpen(true)} />
               )}
-              <button type="button" disabled={soundDisabled} onClick={playProgression}>
-                <Icon name="play" />
-                進行を鳴らす
-              </button>
-              <button type="button" disabled={!sound.state.playing} onClick={sound.stop}>
-                <Icon name="stop" />
-                止める
-              </button>
+              <ActionButton icon="play" label="進行を鳴らす" iconOnly={narrow} disabled={soundDisabled} onClick={playProgression} />
+              <ActionButton icon="stop" label="止める" iconOnly={narrow} disabled={!sound.state.playing} onClick={sound.stop} />
+              {narrow && <span className="score-actions-break" aria-hidden="true" />}
               <label className="tempo">
                 テンポ
                 <input
@@ -623,25 +714,12 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
           </section>
         </div>
       )}
-      <footer className="site-footer">
-        {route.kind === "home" && (
-          <section aria-label="押さえ方の選び方" className="how">
-            <details>
-              <summary>選び方</summary>
-              <ul>
-                <li>押さえ方は、手の移動が少なくなるように、進行全体で選びます。</li>
-                <li>同じコードが離れて出てきても、同じ押さえ方になるとは限りません（弾きやすい方を優先します）。</li>
-                <li>
-                  押さえ方を固定すると、固定したうち最も前のコードの最低フレットから5フレット分に、固定していないコードを収めます。開放弦とミュートは位置に関係なく使います。収まる押さえ方が無いコードだけ、範囲を広げて選びます（「手の位置から外れた押さえ方です」と出ます）。
-                </li>
-                <li>押さえ方は、どのコードでも選び直せます。</li>
-                <li>標準チューニングの右利きのギターを前提にしています。</li>
-              </ul>
-            </details>
-          </section>
-        )}
-        {config && <a href="/privacy.html">プライバシーポリシー</a>}
-      </footer>
+      {!narrow && (
+        <footer className="site-footer">
+          {route.kind === "home" && <HowToChoose />}
+          {config && <a href="/privacy.html">プライバシーポリシー</a>}
+        </footer>
+      )}
     </div>
   );
   const page = (

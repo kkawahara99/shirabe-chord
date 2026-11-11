@@ -2,8 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-context.tsx";
 import { GoogleMark } from "./google-mark.tsx";
 
-/** ヘッダーの右端。未ログインなら「Google でログイン」、ログイン済みならアイコンのメニュー。イニシャルや名前は出さない。 */
-export function AuthControl(props: { onOpenMine: () => void }) {
+/**
+ * ログインの失敗・期限切れの案内。スマホ幅では、ヘッダーの右に置く場所が無いので、`AuthControl` の外のヘッダーの直下に出す
+ * （メニューを閉じていても見える。docs/adr/0042）。
+ */
+export function AuthNotice() {
+  const { notice } = useAuth();
+  return notice && <p role="status" className="auth-notice-bar">{notice}</p>;
+}
+
+/**
+ * ヘッダーの右端。未ログインなら「Google でログイン」、ログイン済みならアイコンのメニュー。イニシャルや名前は出さない。
+ * `variant="menu"` はスマホ幅のハンバーガーの中。入れ子のメニューにせず、項目を平らに並べ、通知は出さない（`AuthNotice`）。
+ * 項目を選んだら `onSelect` を呼ぶ（ハンバーガーを閉じるため）。
+ */
+export function AuthControl(props: { onOpenMine: () => void; variant?: "header" | "menu"; onSelect?: () => void }) {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLDivElement>(null);
@@ -22,6 +35,27 @@ export function AuthControl(props: { onOpenMine: () => void }) {
   }, [open]);
 
   if (!auth.enabled) return null;
+  if (props.variant === "menu") {
+    const choose = (action: () => void) => () => {
+      props.onSelect?.();
+      action();
+    };
+    return auth.loggedIn ? (
+      <>
+        <button type="button" onClick={choose(props.onOpenMine)}>
+          共有した譜面
+        </button>
+        <button type="button" onClick={choose(auth.logout)}>
+          ログアウト
+        </button>
+      </>
+    ) : (
+      <button type="button" onClick={choose(() => void auth.login(null))}>
+        <GoogleMark />
+        Google でログイン
+      </button>
+    );
+  }
   return (
     <div className="auth-area" ref={area}>
       {auth.notice && (

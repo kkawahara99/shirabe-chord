@@ -1,12 +1,12 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.tsx";
+import { stubMedia } from "./media-stub.ts";
 import css from "./style.css?raw";
 import { readTheme, THEME_KEY } from "./theme.ts";
 
 const htmlTheme = () => document.documentElement.getAttribute("data-theme");
-const systemDark = (dark: boolean) =>
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: dark && query.includes("dark"), media: query }));
+const systemDark = (dark: boolean) => stubMedia({ narrow: false, dark });
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -31,25 +31,14 @@ describe("ライト／ダークの切り替え", () => {
   });
 
   it("選んでいない間は、開いたまま OS が暗くなると、ボタンが「ライトにする」に変わる。選んだあとは OS に追従しない", () => {
-    let handler: (() => void) | undefined;
-    let dark = false;
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      get matches() {
-        return dark && query.includes("dark");
-      },
-      media: query,
-      addEventListener: (_type: string, listener: () => void) => (handler = listener),
-      removeEventListener: () => {},
-    }));
+    const media = stubMedia({ narrow: false }); // 幅の問い合わせのリスナーが、配色のリスナーを上書きしないこと
     render(<App />);
     expect(screen.getByRole("button", { name: "ダークにする" })).toBeTruthy();
-    dark = true;
-    act(() => handler!());
+    media.setDark(true);
     expect(screen.getByRole("button", { name: "ライトにする" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "ライトにする" })); // 選ぶ（ライト）
-    dark = false;
-    act(() => handler!());
+    media.setDark(false);
     expect(screen.getByRole("button", { name: "ダークにする" })).toBeTruthy(); // ライトを選んだままなので、次はダーク
     expect(htmlTheme()).toBe("light");
   });

@@ -1,7 +1,8 @@
 import { listShapesByLowestFret, lowerSymbol, optimizeSymbols, rootStrings, type Shape } from "@shirabe-chord/core";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.tsx";
+import { stubMedia } from "./media-stub.ts";
 import { voicingLabel } from "./voicing-diagram.tsx";
 
 const rawSources = import.meta.glob(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"], {
@@ -38,7 +39,16 @@ const cards = () => {
   return within(screen.getByRole("group", { name: PICKER })).getAllByRole("listitem");
 };
 /** 選んでいるコードの、押さえ方の候補（カポ基準）。 */
-const capoValue = () => Number((screen.getByRole("combobox", { name: "カポ" }) as HTMLSelectElement).value);
+/** スマホ幅では、カポと手の位置はメニューの中。閉じていれば開く（幅 1024px 以上にはメニューが無いので何もしない）。 */
+const ensureMenu = () => {
+  const button = screen.queryByRole("button", { name: "メニュー" });
+  if (button && button.getAttribute("aria-expanded") === "false") fireEvent.click(button);
+};
+const capoSelect = () => {
+  ensureMenu();
+  return screen.getByRole("combobox", { name: "カポ" }) as HTMLSelectElement;
+};
+const capoValue = () => Number(capoSelect().value);
 const selectedShapes = () => shapesOf(lowerSymbol(chordSymbols()[pressedIndex()]!, capoValue()));
 const cardButton = (i: number) => within(cards()[i]!).getByRole("button", { name: `第${selectedShapes()[i]!.lowestFret}ポジション` });
 const cardPressed = () => cards().map((_, i) => cardButton(i).getAttribute("aria-pressed"));
@@ -89,7 +99,10 @@ const editorRegion = () => screen.getByRole("region", { name: /番目のコー�
 const closeButton = () => screen.getByRole("button", { name: "閉じる" });
 const closePanel = () => fireEvent.click(closeButton());
 const openRail = () => fireEvent.click(screen.getByRole("button", { name: "編集を開く" }));
-const handButton = () => screen.getByRole("button", { name: /^手の位置：/ }) as HTMLButtonElement;
+const handButton = () => {
+  ensureMenu();
+  return screen.getByRole("button", { name: /^手の位置：/ }) as HTMLButtonElement;
+};
 /** 初めは隠れている種類（基本の 5 個 M・m・7・M7・m7 以外）。 */
 const HIDDEN_QUALITIES = ["aug", "dim", "sus2", "sus4", "mM7", "m7-5", "dim7", "7sus4", "6", "m6", "9", "M9", "m9", "add9", "13"];
 // 注意: 隠れ側の種類を指定すると、取るだけでも「…」を開く（画面の状態が変わる）。
@@ -796,21 +809,22 @@ describe("App（配置・編集パネル・開閉）", () => {
     expect(region.querySelectorAll("li")).toHaveLength(5);
   });
 
-  it("操作を 12 種類 1 回ずつ、決まったランダムな順で行っても、固定の印は写しの位置とちょうど一致して図が固定した形で、固定の失敗の文は出ず、選択の番号は範囲内、選択中のカードは開いていればちょうど 1 枚（閉じていれば 0 枚）、押されたタブはちょうど 1 つ、「押さえ方」タブは選んだコードに候補があるときだけ出る", () => {
+  // 幅 1024px 以上は最初から開いていて、閉じるのは「閉じる」・開くのは帯。スマホ幅は最初は閉じていて、閉じるのはつまみ（タップ・ドラッグ・Esc）・開くのはカード・「コードを追加」・メニューの「手の位置」。
+  const NAMES = ["select", "add", "remove", "tab", "close", "open", "hand", "quality", "broken", "pin", "auto", "capo"] as const;
+  /** `variant` はスマホ幅だけ。閉じ方（つまみのタップ・ドラッグ・Esc）と開き方（カード・「コードを追加」・メニューの「手の位置」）の何番目を使うか。 */
+  function runRandomOperations(narrow: boolean, seed: number, variant = 0) {
     const random = (seed: number) => () => {
       seed = (seed + 0x6d2b79f5) | 0;
       let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    const NAMES = ["select", "add", "remove", "tab", "close", "open", "hand", "quality", "broken", "pin", "auto", "capo"] as const;
-    const SEED = 51;
     const qualities = ["M", "m", "7", "M7", "sus4", "dim7"];
     // 全部の操作を 1 回ずつ、シードで決めた順に行う（全部が必ず走り、シード探しが要らない）。条件を満たさず何もせず戻る操作があってもよい。
     // シードは、固定の操作が、削除・記号の編集・種類の変更・カポのどれよりも前に来るものを選んでいる。固定したあとで
     // 編集・削除・カポの変更をしても固定が合うことを通すため（この順序は下の expect でも確かめる）。シード 51 では、
     // 固定したコードと別のコードを編集しても固定が残り、そのあと固定したコードの種類を変えると外れる。
-    const next = random(SEED);
+    const next = random(seed);
     const below = (n: number) => Math.floor(next() * n);
     function shuffle<T>(items: readonly T[]): T[] {
       const result = [...items];
@@ -820,9 +834,10 @@ describe("App（配置・編集パネル・開閉）", () => {
       }
       return result;
     }
+    if (narrow) stubMedia({ narrow: true });
     const { unmount } = render(<App />);
     let count = 4;
-    let open = true;
+    let open = !narrow;
     /** 画面の外に持つ、固定の写し。進行の位置 → 固定した形。 */
     let model = new Map<number, Shape>();
     const check = () => {
@@ -848,12 +863,18 @@ describe("App（配置・編集パネル・開閉）", () => {
       if (!open) {
         expect(pressed).toHaveLength(0);
         expect(screen.queryByRole("group", { name: TABS })).toBeNull();
+        expect(screen.queryByRole("region", { name: narrow ? "コードの編集" : /番目のコードを編集$/ })).toBeNull();
         return;
       }
       expect(pressed).toHaveLength(1);
-      const number = Number(/^(\d+)番目/.exec(heading()!)![1]);
-      expect(number).toBe(pressedIndex() + 1);
-      expect(number).toBeLessThanOrEqual(count);
+      if (narrow) {
+        // 見出しは、選んでいるコードの記号だけ
+        expect(screen.getByRole("region", { name: "コードの編集" }).querySelector("h2")!.textContent).toBe(chordTexts()[pressedIndex()]);
+      } else {
+        const number = Number(/^(\d+)番目/.exec(heading()!)![1]);
+        expect(number).toBe(pressedIndex() + 1);
+        expect(number).toBeLessThanOrEqual(count);
+      }
       expect(tabButtons().filter((b) => b.getAttribute("aria-pressed") === "true")).toHaveLength(1);
       const selectedList = listShapesByLowestFret(lowerSymbol(chordSymbols()[pressedIndex()]!, capoValue()));
       const canShowShape = selectedList.ok && selectedList.shapes.length > 0;
@@ -890,12 +911,38 @@ describe("App（配置・編集パネル・開閉）", () => {
       },
       close: () => {
         if (!open) return;
-        closePanel();
+        if (!narrow) closePanel();
+        else {
+          const handle = screen.getByRole("button", { name: "編集を閉じる" });
+          const how = variant;
+          if (how === 0) {
+            fireEvent.click(handle); // つまみのタップ
+          } else if (how === 1) {
+            // つまみから、下へ長くドラッグする
+            fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 100, clientY: 400 });
+            fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100, clientY: 520 });
+            fireEvent.pointerUp(handle, { pointerId: 1, clientX: 100, clientY: 520 });
+          } else {
+            // Esc。メニューが開いていると、メニューだけが閉じるので、先に閉じる
+            const menuButton = screen.queryByRole("button", { name: "メニュー" });
+            if (menuButton?.getAttribute("aria-expanded") === "true") fireEvent.click(menuButton);
+            handle.focus();
+            fireEvent.keyDown(handle, { key: "Escape" });
+          }
+        }
         open = false;
       },
       open: () => {
         if (open) return;
-        openRail();
+        if (!narrow) openRail();
+        else {
+          const how = variant;
+          if (how === 1 && count < 8) {
+            add();
+            count++;
+          } else if (how === 2 && !handButton().disabled) fireEvent.click(handButton());
+          else select(below(count));
+        }
         open = true;
       },
       hand: () => {
@@ -939,7 +986,7 @@ describe("App（配置・編集パネル・開閉）", () => {
         // カポを変える。値が変わるときだけ、固定がすべて外れる
         const fret = below(8);
         if (fret !== capoValue()) model.clear();
-        fireEvent.change(screen.getByRole("combobox", { name: "カポ" }), { target: { value: String(fret) } });
+        fireEvent.change(capoSelect(), { target: { value: String(fret) } });
       },
     };
     const order = shuffle(NAMES);
@@ -948,12 +995,32 @@ describe("App（配置・編集パネル・開閉）", () => {
       expect(order.indexOf("pin")).toBeLessThan(order.indexOf(later));
       expect(order.indexOf("auto")).toBeGreaterThan(order.indexOf(later));
     }
+    check(); // 最初の状態（スマホ幅は閉じている）
     for (const name of order) {
       operations[name]();
       if (name === "pin") expect(model.size).toBeGreaterThan(0); // 初期の進行が変わって何も固定されなくなったら気づく
       check();
     }
     unmount();
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("操作を 12 種類 1 回ずつ、決まったランダムな順で行っても、固定の印は写しの位置とちょうど一致して図が固定した形で、固定の失敗の文は出ず、選択の番号は範囲内、選択中のカードは開いていればちょうど 1 枚（閉じていれば 0 枚）、押されたタブはちょうど 1 つ、「押さえ方」タブは選んだコードに候補があるときだけ出る", () => {
+    // シード 51 は、固定の操作が、削除・記号の編集・種類の変更・カポのどれよりも前に来る。固定したあとで
+    // 編集・削除・カポの変更をしても固定が合うことを通すため（この順序は expect でも確かめる）。シード 51 では、
+    // 固定したコードと別のコードを編集しても固定が残り、そのあと固定したコードの種類を変えると外れる。
+    runRandomOperations(false, 51);
+  });
+
+  it.each([
+    [0, "つまみのタップ", "カード"],
+    [1, "つまみのドラッグ", "「コードを追加」"],
+    [2, "Esc", "メニューの「手の位置」"],
+  ])("スマホ幅（最初は閉じている）でも、同じ 12 種類の操作を行って、同じ不変条件が成り立つ。閉じ方は%2$s、閉じたあとの開き方は%3$s（variant %1$i）", (variant) => {
+    // シード 119 は、上と同じ順序の条件に加えて、パネルを開く操作（固定・選択・追加・手の位置）のあとに「閉じる」が来て、
+    // 閉じたまま「開く」が来る（その間に開く操作が無い）。見出しの「n番目」と手の位置のボタンは、記号の表示とメニュー経由に替えている。
+    runRandomOperations(true, 119, variant);
   });
 });
 

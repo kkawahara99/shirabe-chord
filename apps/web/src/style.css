@@ -875,6 +875,203 @@ button.step-play {
   }
 }
 
+/* ---- 幅 1024px 未満の画面（スマホ）: 譜面が見える高さを増やす（docs/adr/0042） ----
+   screen 付き。印刷（A4 の幅は約 718px）にも効かないようにする。上のブロックと同じセレクタの強さなので、後ろに置いて勝たせる */
+
+@media screen and (max-width: 1023.98px) {
+  body {
+    font-size: 0.875rem;
+  }
+
+  h1, h2, h3 {
+    font-size: 1rem;
+  }
+
+  .site-title h1 {
+    font-size: 1rem;
+  }
+
+  .choices legend, .quality-group-title, .step-shape, .out-of-window, .field-hint {
+    font-size: 0.75rem;
+  }
+
+  /* 部品: ボタンは 40px 角、タブとチップは 36px（押す範囲は 24px 未満にしない） */
+  button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .tabs button {
+    min-height: 36px;
+    font-size: 0.875rem;
+  }
+
+  .choice {
+    min-height: 36px;
+  }
+
+  .how summary {
+    min-height: 36px;
+    line-height: 36px;
+  }
+
+  /* ヘッダーは 1 段: 左にタイトル、右にハンバーガー */
+  .site-header {
+    flex-wrap: nowrap;
+    gap: 0 0.5rem;
+    padding: 0.25rem 1rem;
+  }
+
+  .auth-notice-bar {
+    margin: 0;
+    padding: 0.25rem 1rem;
+    font-size: 0.75rem;
+    color: var(--warn);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .site-menu {
+    position: absolute; /* ヘッダーの下に重ねる。ヘッダーは position: relative */
+    top: 100%;
+    right: 0; /* ハンバーガーの下に、右寄せで開く */
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    width: min(20rem, 100%);
+    max-height: calc(100dvh - 3.5rem); /* 画面に収め、はみ出したら中をスクロールする */
+    padding: 0.5rem 1rem;
+    overflow-y: auto;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+    border-radius: 0 0 0 8px;
+    box-shadow: 0 4px 8px rgb(0 0 0 / 0.08);
+  }
+
+  .site-menu .capo-picker {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .site-menu a {
+    display: inline-block;
+    min-height: 24px; /* ADR 0020 */
+    color: var(--text-sub);
+  }
+
+  /* 「選び方」はメニューの中で下へ展開する（フッターでは上へ重ねて開く） */
+  .site-menu .how ul {
+    position: static;
+    padding: 0.5rem 0 0.5rem 1.25rem;
+    border-top: none;
+    box-shadow: none;
+  }
+
+  /* 編集パネル: 最初は閉じ、閉じている間は何も出さない。つまみで閉じる */
+  .panel {
+    max-height: 40dvh;
+    padding: 0 0.5rem 0.5rem;
+  }
+
+  button.sheet-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: calc(100% + 1rem); /* パネルの左右の余白を打ち消して、幅いっぱいの帯にする */
+    height: 24px;
+    min-height: 24px;
+    margin: 0 -0.5rem;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 0;
+    touch-action: none; /* 付けないと、実機ではブラウザがなぞりを横取りして pointercancel になる */
+  }
+
+  .sheet-grip {
+    width: 2.5rem;
+    height: 4px;
+    background: var(--text-sub);
+    border-radius: 2px;
+    opacity: 0.6;
+  }
+
+  .editor-symbol {
+    margin: 0 0 0.25rem;
+  }
+
+  .tabs {
+    margin: 0.25rem 0 0.5rem;
+  }
+
+  /* .panel は overflow: hidden なので、つまみの枠は内側に描く（外に描くと切れる） */
+  button.sheet-handle:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* 譜面 */
+  .score {
+    padding: 0.5rem;
+  }
+
+  .score-actions {
+    gap: 0.25rem 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .score-actions .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .score-actions-break {
+    flex-basis: 100%; /* テンポとループを 2 段目へ */
+    height: 0;
+  }
+
+  .steps {
+    gap: 0.5rem;
+  }
+
+  /* カードの上段は 1 行: 左に番号、中央にコードの記号、右に削除。残りは全幅の行 */
+  .step {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+    align-items: center;
+    justify-items: center;
+    padding: 0.5rem;
+  }
+
+  .step > * {
+    grid-column: 1 / -1;
+  }
+
+  .step > .step-number {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  .step > button.step-select {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* 記号のボタンの ::after がカード全体を覆うので、その上に重ねて押せるようにする（基本は absolute） */
+  .step > button.step-remove {
+    position: relative;
+    inset: auto;
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
 /* ---- 幅 1024px 以上: 左に編集パネル、右に譜面 ---- */
 
 @media (min-width: 1024px) {
@@ -931,6 +1128,10 @@ button.step-play {
   button.step-play,
   .step-add,
   .rail-button,
+  button.menu-button, /* スマホ幅の画面から印刷したときのため。button:has(.icon) の display に負けないよう、種類まで書く */
+  .site-menu,
+  button.sheet-handle,
+  .auth-notice-bar,
   .score-actions {
     display: none;
   }
