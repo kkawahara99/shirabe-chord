@@ -68,7 +68,7 @@ Issue 本文の完了条件チェックボックスを「やることリスト�
 3. **再レビューは `Blocker`/`Major` を修正したときだけ**行い、**`Blocker`/`Major` ゼロ（合格）** になるまで 2〜3 を繰り返す。
    - `Minor` のみの対応・見送りで終わったなら**再レビューは不要**（そのまま完了処理へ）。
 4. コードを実装した Issue では、修正のたびに、フックの実行テストを除くプロジェクトのテストコマンドが全通過することを再確認する。
-5. レビューに合格した後、§5 のコミットの前に、`git add` を済ませてから `git diff --name-only main...HEAD` と `git status --porcelain` の両方で、変更が `test_hooks.py` の `COPIED` に入っているパスに触れているかを調べる。gitleaks の実行ファイルの入れ替えは diff に出ないので、この作業でしたかどうかで判断する。どちらかに当たれば全体（`python -m unittest discover -s .githooks`）を流す。落ちたら直し、通るまで流し直す。直した変更が `COPIED` のパスに及ぶなら、再レビューする。
+5. レビューに合格した後、§5 のコミットの前に、`git add` を済ませてから `git diff --name-only main...HEAD` と `git status --porcelain` の両方で、変更が `test_hooks.py` の `COPIED` に入っているパスに触れているかを調べる。gitleaks の実行ファイルの入れ替えは diff に出ないので、この作業でしたかどうかで判断する。どちらかに当たれば全体（`python scripts/check.py --hooks`）を流す。落ちたら直し、通るまで流し直す。直した変更が `COPIED` のパスに及ぶなら、再レビューする。
 
 > エージェント呼び出しはコストがかかる。**無暗に増やさない**:
 >

@@ -20,11 +20,10 @@ shirabe-chord — コード進行を入れると、ギターの押さえ方の�
 - 一時的な検証スクリプト・調査ログ・スクラッチファイルは `work/YYYYMMDD/` に置く（コミット対象外）。
 - **まとまった作業は、コミットする前に `reviewer` SubAgent（`mode: artifact`）を通す**。Issue を経由しない作業も同じで、`Blocker`/`Major` を解消してからコミットする（`commit` スキル）。
 - テストコマンド（[ADR 0014](docs/adr/0014-run-hook-execution-tests-only-when-touching-guards.md)）:
-  - 速いテスト（コミット前の検査。毎回）: `python -m unittest discover -s .githooks -p "test_commit_guard.py"`
-  - 全体（フックを実際に動かす `.githooks/test_hooks.py` を含み、約 5 分）: `python -m unittest discover -s .githooks`。`test_hooks.py` の `COPIED` に入っているパス（今は `.githooks/`・`.gitleaks.toml`・`.gitignore`）に触れたとき、または gitleaks の実行ファイルを入れ替えたときだけ、コミットの前に流す。
+  - 毎回（コミット前の検査）: `python scripts/check.py`。流すものの一覧の正本は [scripts/check.py](scripts/check.py)（フック・構成図・ワークフロー・Terraform・アプリ）。ここには書き写さない。
+  - フックを実際に動かす全体（`.githooks/test_hooks.py` を含み約 5 分）: `python scripts/check.py --hooks`。`test_hooks.py` の `COPIED` に入っているパス（今は `.githooks/`・`.gitleaks.toml`・`.gitignore`）に触れたとき、または gitleaks の実行ファイルを入れ替えたときだけ、コミットの前に流す。
   - テストは 1 件 5 秒以内、手元で 2 秒以内を目安にする。個別の延長はしない（[ADR 0034](docs/adr/0034-cap-each-test-at-five-seconds.md)）。
-  - 「テストコマンドがすべて通る」は、フックの実行テストだけ条件付き（上の全体）で、ほかのテストコマンド（後から足すものを含む）は毎回流して通ることを指す。
-  - ほかのコマンド（毎回）: `python -m unittest discover -s .claude/hooks`（検査を外すコマンドを止める Claude Code のフック）、`python -m unittest discover -s .claude/skills/aws-architecture-diagram`（構成図のビルド）、`python -m unittest discover -s .github/tests`（ワークフローの安全の条件と、テストの上限。[ADR 0027](docs/adr/0027-ci-cd-with-three-workflows.md)）、Terraform は `terraform -chdir=infra/bootstrap fmt -check -recursive`・`terraform -chdir=infra/bootstrap init -backend=false`・`terraform -chdir=infra/bootstrap validate`・`terraform -chdir=infra/bootstrap test`、`infra/app` も同じ 4 本（AWS の認証情報は不要）。アプリ（TypeScript）は `pnpm install --frozen-lockfile`・`pnpm typecheck`・`pnpm test`（依存の決まりは [ADR 0015](docs/adr/0015-pnpm-workspace-and-dependency-guards.md)）。
+  - 「テストコマンドがすべて通る」は、`scripts/check.py` が終了コード 0（失敗も SKIP も無し）で終わることを指す。フックの実行テストだけ条件付き（上の `--hooks`）。依存の決まりは [ADR 0015](docs/adr/0015-pnpm-workspace-and-dependency-guards.md)。CI（`test.yml`）は別の書き方で同じ検査を流す（ガードは `.github/tests`）。
 - コマンドの書き方（確認で作業を止めないため。何に確認を残すかは [ADR 0012](docs/adr/0012-permission-prompts-and-guard-split.md)）:
   - 複合コマンドは使ってよい。ただし ask のコマンド（`git push`・`npx`・`cp`・`mv`・`node` など）を混ぜない（1つで全体が確認で止まる）。
   - 個別のテストは `packages/core` で `pnpm exec vitest run <ファイル>` を流す。

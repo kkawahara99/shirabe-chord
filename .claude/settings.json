@@ -36,6 +36,7 @@
       "Bash(touch *)",
       "Bash(python -m unittest *)",
       "Bash(python3 -m unittest *)",
+      "Bash(python scripts/check.py*)",
       "Bash(terraform fmt*)",
       "Bash(terraform init*)",
       "Bash(terraform validate*)",
