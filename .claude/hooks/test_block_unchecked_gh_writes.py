@@ -588,6 +588,16 @@ class HookScriptTest(unittest.TestCase):
         self.assertEqual(matcher, "Bash|PowerShell")
         self.assertEqual(hook["timeout"], 60)
 
+    def test_ガード3本は検査できないとき止める設定になっている(self):
+        # hook が起動できない・時間切れのときに素通しにしない（onFailure の既定は continue）
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        guards = ("block-hook-bypass.sh", "block-unchecked-gh-writes.sh", "block-sensitive-paths.sh")
+        hooks = [h for e in settings["hooks"]["PreToolUse"] for h in e["hooks"]]
+        for guard in guards:
+            found = [h for h in hooks if guard in h["command"]]
+            self.assertEqual(len(found), 1, guard)
+            self.assertEqual(found[0].get("onFailure"), "block", guard)
+
 
 if __name__ == "__main__":
     unittest.main()
