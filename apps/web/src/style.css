@@ -292,6 +292,74 @@ body {
   font-weight: bold;
 }
 
+/* ---- インポートの確認画面 ---- */
+
+/* 一覧と編集部品はそれぞれの中でスクロールし、直しているコードと「反映」が画面に残るようにする */
+.import-chords {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-height: 22dvh;
+  margin: 0;
+  padding: 6px; /* フォーカスの枠が切れないように */
+  overflow-y: auto;
+  list-style: none;
+}
+
+.import-chords li {
+  display: flex;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* 読めない候補は、破線の枠と文言で区別する（色だけに頼らない） */
+.import-chords li.unreadable {
+  border: 2px dashed var(--warn);
+}
+
+button.import-chord {
+  min-width: 2.5rem;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+  border: none;
+}
+
+.import-note {
+  margin-left: 0.5em;
+  font-size: 0.75rem;
+  font-weight: normal;
+  color: var(--warn);
+}
+
+button.import-chord[aria-pressed="true"] .import-note {
+  color: inherit;
+}
+
+button.import-remove {
+  padding: 0;
+  color: var(--text-sub);
+  background: none;
+  border: none;
+}
+
+.import-editor {
+  flex: none;
+  width: 100%;
+  max-height: 34dvh;
+  padding: 6px;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 /* ---- 共有した譜面の一覧 ---- */
 
 .mine-view {

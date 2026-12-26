@@ -61,3 +61,5 @@ export type {
   SharedScoreFailure,
   ValidateSharedScoreResult,
 } from "./shared-score.ts";
+export { MAX_PICK_TEXT_LENGTH, pickChords } from "./pick-chords.ts";
+export type { PickChordsResult, PickedChord } from "./pick-chords.ts";

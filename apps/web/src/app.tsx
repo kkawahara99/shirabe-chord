@@ -1,29 +1,25 @@
 import {
-  buildChordSymbol,
   CAPO_FRETS,
-  CHORD_QUALITIES,
   listShapesByLowestFret,
   lowerSymbol,
   MAX_PROGRESSION_CHORDS,
   optimizeSymbols,
   soundingNotes,
-  TENSIONS,
-  tensionsConflictingWith,
-  type Accidental,
   type ChordSelection,
   type InvalidChord,
   type NoteLetter,
   type NoteSelection,
   type OptimizeProgressionResult,
   type Shape,
-  type Tension,
 } from "@shirabe-chord/core";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { AuthControl, AuthNotice } from "./auth-control.tsx";
 import { readAuthConfig, type AuthConfig } from "./auth-config.ts";
 import { AuthProvider } from "./auth-context.tsx";
-import { displayQuality, displaySymbol, displayTension } from "./display-symbol.ts";
+import { ChordTab, ExtrasTab, symbolOf } from "./chord-editor.tsx";
+import { displaySymbol } from "./display-symbol.ts";
 import { Icon, type IconName } from "./icon.tsx";
+import { ImportDialog } from "./import-dialog.tsx";
 import type { ImportedScore } from "./import-score.ts";
 import { parseLoginReturn } from "./login.ts";
 import { handPositionLabel } from "./hand-position-label.ts";
@@ -42,34 +38,6 @@ import { SiteMenu } from "./site-menu.tsx";
 import { ThemeToggle } from "./theme-toggle.tsx";
 import { VoicingDiagram } from "./voicing-diagram.tsx";
 
-const LETTERS: readonly NoteLetter[] = ["C", "D", "E", "F", "G", "A", "B"];
-const ACCIDENTALS: readonly { value: Accidental; label: string }[] = [
-  { value: "", label: "なし" },
-  { value: "#", label: "♯" },
-  { value: "b", label: "♭" },
-];
-
-/**
- * 種類の並びと見出し。`names` は記号に出す名前（`CHORD_QUALITIES` の `names[0]`）で、空文字は三和音の M。
- * `basic` は初めから出す名前、`more` は「…」で開くと加わる名前。
- */
-const QUALITY_GROUPS: readonly { title: string; basic: readonly string[]; more: readonly string[] }[] = [
-  { title: "三和音", basic: ["", "m"], more: ["aug", "dim", "sus2", "sus4"] },
-  { title: "7th", basic: ["7", "M7", "m7"], more: ["mM7", "m7-5", "dim7", "7sus4"] },
-  { title: "6・9・13 系", basic: [], more: ["6", "m6", "9", "M9", "m9", "add9", "13"] },
-];
-
-// コアの種類の一覧が増えたのに、画面の選択肢が足りないとき、ここで気づく。
-const listedNames = QUALITY_GROUPS.flatMap((g) => [...g.basic, ...g.more]);
-const HIDDEN_QUALITIES = new Set(QUALITY_GROUPS.flatMap((g) => g.more));
-if (
-  listedNames.length !== CHORD_QUALITIES.length ||
-  !CHORD_QUALITIES.every((q) => listedNames.includes(q.names[0]!))
-) {
-  throw new Error("画面の種類の選択肢が、コアの種類の一覧と食い違っています");
-}
-const TENSIONABLE = new Set(CHORD_QUALITIES.filter((q) => q.tensionable).map((q) => q.names[0]!));
-
 const note = (letter: NoteLetter): NoteSelection => ({ letter, accidental: "" });
 const INITIAL_CHORDS: readonly ChordSelection[] = [
   { root: note("C"), quality: "", tensions: [], bass: null },
@@ -78,12 +46,6 @@ const INITIAL_CHORDS: readonly ChordSelection[] = [
   { root: note("G"), quality: "7", tensions: [], bass: null },
 ];
 const NEW_CHORD: ChordSelection = INITIAL_CHORDS[0]!;
-
-/** 同時に使えないテンションは画面で選べないので、失敗は起きない。起きたら空の記号にして、図の失敗として出す。 */
-function symbolOf(selection: ChordSelection): string {
-  const built = buildChordSymbol(selection);
-  return built.ok ? built.symbol : "";
-}
 
 /** 失敗の文には、画面に出している（鳴らす）名前を使う。カポで下げた形の記号ではなく。 */
 function describeInvalidChord({ index, reason }: InvalidChord, played: readonly string[]): string {
@@ -107,171 +69,6 @@ function failureMessages(
     case "invalid-chords":
       return result.chords.map((chord) => describeInvalidChord(chord, played));
   }
-}
-
-function RadioGroup<T extends string>(props: {
-  legend: string;
-  name: string;
-  options: readonly { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <fieldset className="choices" disabled={props.disabled}>
-      <legend>{props.legend}</legend>
-      {props.options.map((option) => (
-        <label key={option.value} className="choice">
-          <input
-            type="radio"
-            name={props.name}
-            checked={props.value === option.value}
-            disabled={props.disabled}
-            onChange={() => props.onChange(option.value)}
-          />
-          {option.label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-const NO_BASS = "none";
-
-/** 音名と変化記号の 2 組で音を選ぶ。`optional` が真なら、音名に「なし」を足す（ベース音。オンコードにしない）。 */
-function NotePicker(props: {
-  title: string;
-  name: string;
-  selected: NoteSelection | null;
-  optional: boolean;
-  onChange: (note: NoteSelection | null) => void;
-}) {
-  const { selected } = props;
-  const letterOptions: { value: string; label: string }[] = LETTERS.map((l) => ({ value: l, label: l }));
-  if (props.optional) letterOptions.push({ value: NO_BASS, label: "なし" });
-  return (
-    <>
-      <RadioGroup
-        legend={`${props.title}の音名`}
-        name={`${props.name}-letter`}
-        options={letterOptions}
-        value={selected?.letter ?? NO_BASS}
-        onChange={(value) =>
-          props.onChange(
-            value === NO_BASS ? null : { letter: value as NoteLetter, accidental: selected?.accidental ?? "" },
-          )
-        }
-      />
-      <RadioGroup
-        legend={`${props.title}の変化記号`}
-        name={`${props.name}-accidental`}
-        options={ACCIDENTALS}
-        value={selected?.accidental ?? ""}
-        disabled={selected === null}
-        onChange={(accidental) => selected && props.onChange({ ...selected, accidental })}
-      />
-    </>
-  );
-}
-
-function ChordTab(props: { selection: ChordSelection; onChange: (selection: ChordSelection) => void }) {
-  const { selection, onChange } = props;
-  /** 「…」を手で開いたか。この部品はコードやタブを替えると作り直されるので、そのとき捨てられ、選んでいる種類で決め直される。 */
-  const [manuallyOpen, setManuallyOpen] = useState(false);
-  const hiddenSelected = HIDDEN_QUALITIES.has(selection.quality);
-  const expanded = manuallyOpen || hiddenSelected;
-  return (
-    <>
-      <NotePicker
-        title="根音"
-        name="root"
-        selected={selection.root}
-        optional={false}
-        onChange={(root) => root && onChange({ ...selection, root })}
-      />
-      <fieldset className="choices">
-        <legend>種類</legend>
-        {QUALITY_GROUPS.map((qualityGroup, i) => {
-          const names = expanded ? [...qualityGroup.basic, ...qualityGroup.more] : qualityGroup.basic;
-          if (names.length === 0) return null;
-          return (
-          <div key={qualityGroup.title} role="group" aria-labelledby={`quality-group-${i}`} className="quality-group">
-            <span id={`quality-group-${i}`} className="quality-group-title">
-              {qualityGroup.title}
-            </span>
-            <div className="quality-chips">
-              {names.map((name) => (
-                <label key={name} className="choice">
-                  <input
-                    type="radio"
-                    name="quality"
-                    checked={selection.quality === name}
-                    onChange={() =>
-                      onChange({
-                        ...selection,
-                        quality: name,
-                        tensions: TENSIONABLE.has(name) ? selection.tensions : [],
-                      })
-                    }
-                  />
-                  {displayQuality(name)}
-                </label>
-              ))}
-            </div>
-          </div>
-          );
-        })}
-        <button
-          type="button"
-          className="more-qualities"
-          aria-label="ほかの種類"
-          aria-expanded={expanded}
-          disabled={hiddenSelected}
-          onClick={() => setManuallyOpen(!manuallyOpen)}
-        >
-          …
-        </button>
-      </fieldset>
-    </>
-  );
-}
-
-function ExtrasTab(props: { selection: ChordSelection; onChange: (selection: ChordSelection) => void }) {
-  const { selection, onChange } = props;
-  const tensionable = TENSIONABLE.has(selection.quality);
-  const blocked = new Set<Tension>(selection.tensions.flatMap((t) => tensionsConflictingWith(t)));
-
-  const toggleTension = (tension: Tension, checked: boolean) =>
-    onChange({
-      ...selection,
-      tensions: checked ? [...selection.tensions, tension] : selection.tensions.filter((t) => t !== tension),
-    });
-
-  return (
-    <>
-      <fieldset className="choices" disabled={!tensionable}>
-        <legend>テンション</legend>
-        {TENSIONS.map((tension) => (
-          <label key={tension} className="choice">
-            <input
-              type="checkbox"
-              checked={selection.tensions.includes(tension)}
-              disabled={!tensionable || blocked.has(tension)}
-              onChange={(event) => toggleTension(tension, event.target.checked)}
-            />
-            {displayTension(tension)}
-          </label>
-        ))}
-      </fieldset>
-      <NotePicker
-        title="ベース音"
-        name="bass"
-        selected={selection.bass}
-        optional
-        onChange={(bass) => onChange({ ...selection, bass })}
-      />
-    </>
-  );
 }
 
 type EditorTab = "chord" | "extras" | "shape";
@@ -359,9 +156,12 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
   /** 設定が空のあいだは、`/mine` などを開いてもトップを出す。 */
   const route = config ? parseRoute(path) : ({ kind: "home" } as const);
   const [shareOpen, setShareOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   // ブラウザの戻る・進むで別の画面になったら、ダイアログを残さない
   useEffect(() => {
-    if (route.kind !== "home") setShareOpen(false);
+    if (route.kind === "home") return;
+    setShareOpen(false);
+    setImportOpen(false);
   }, [route.kind]);
   const resume = (action: AfterAction) => {
     if (action === "mine") navigate("/mine");
@@ -373,14 +173,16 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
   const handleButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   /** 描画のあとでフォーカスを移す先。開閉の操作の時点では、移す先の要素がまだ無い（開くとき）か、まだ残っている（閉じるとき）。 */
-  const pendingFocus = useRef<"card" | "close" | "handle" | "menu" | "share" | null>(null);
+  const pendingFocus = useRef<"card" | "close" | "handle" | "menu" | "share" | "import" | null>(null);
   useEffect(() => {
     if (pendingFocus.current === "card") cardButtons.current[selected]?.focus();
     if (pendingFocus.current === "close") closeButton.current?.focus();
     if (pendingFocus.current === "handle") handleButton.current?.focus();
     if (pendingFocus.current === "menu") menuButton.current?.focus();
     if (pendingFocus.current === "share") shareButton.current?.focus(); // ダイアログが閉じて、後ろの画面が操作できるようになってから
+    if (pendingFocus.current === "import") importButton.current?.focus();
     pendingFocus.current = null;
   });
   // 開いたとき、選択中のカードが編集パネルに隠れないよう見える位置へ（スマホ幅だけ。パネルは譜面の下に並ぶので、譜面が縮む）
@@ -389,10 +191,10 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
     const card = cardButtons.current[selected]?.closest(".step");
     if (typeof card?.scrollIntoView === "function") card.scrollIntoView({ block: "nearest" });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- 開いたときだけ。選択や幅が変わっても動かさない
-  // 幅が戻ったとき・別の画面へ移ったとき・共有ダイアログが開いたときは、メニューを残さない
+  // 幅が戻ったとき・別の画面へ移ったとき・ダイアログが開いたときは、メニューを残さない
   useEffect(() => {
     setMenuOpen(false);
-  }, [narrow, route.kind, shareOpen]);
+  }, [narrow, route.kind, shareOpen, importOpen]);
 
   const symbols = chords.map(symbolOf);
   const joined = symbols.join(" ");
@@ -507,15 +309,25 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
     pendingFocus.current = "share";
     setShareOpen(false);
   };
-  /** 共有された譜面を、編集画面の状態にして、トップへ移る。共有元は変わらない。 */
+  const closeImport = () => {
+    pendingFocus.current = narrow ? "menu" : "import"; // 入口（スマホ幅の入口はメニューの中で、もう無い）へ
+    setImportOpen(false);
+  };
+  /** 取り込んだコードで進行を置き換える。固定はすべて外し、カポは変えない。 */
+  const applyImport = (imported: readonly ChordSelection[]) => {
+    closeImport();
+    bringIn({ chords: imported, capo, pins: new Map() });
+  };
+  /** 共有された譜面や取り込んだコードを、編集画面の状態にして、トップを出す。共有元は変わらない。 */
   const bringIn = (imported: ImportedScore) => {
     setChords(imported.chords);
     setCapo(imported.capo);
     setPins(new Map(imported.pins));
     setSelected(0);
     setTab("chord");
+    setEditEpoch(editEpoch + 1); // 選ぶ番号が同じでもコードは替わるので、種類の開閉を決め直す
     if (!narrow) setOpen(true); // スマホ幅では、譜面を見せたいので開かない
-    navigate("/");
+    if (path !== "/") navigate("/");
   };
   /** 共有に送る各コード。記号は鳴らす名前、押さえ方はカポをナットとみなした形。組み立てに失敗しているときは `null`。 */
   const shareChords = shareOpen && result.ok ? symbols.map((symbol, i) => ({ symbol, voicing: result.steps[i]!.voicing })) : null;
@@ -539,7 +351,7 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
   );
 
   const app = (
-    <div className="app" inert={shareOpen}>
+    <div className="app" inert={shareOpen || importOpen}>
       <header className="site-header">
         <div className="site-title">
           <h1>Shirabeコード</h1>
@@ -551,6 +363,10 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
               <>
                 {capoPicker}
                 {handPositionButton}
+                <button type="button" onClick={() => setImportOpen(true)}>
+                  <Icon name="import" />
+                  インポート
+                </button>
                 <HowToChoose />
               </>
             )}
@@ -628,6 +444,7 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
           </aside>
           <section aria-label="進行の押さえ方" className="score">
             <div className="score-actions">
+              {!narrow && <ActionButton icon="import" label="インポート" iconOnly={false} buttonRef={importButton} onClick={() => setImportOpen(true)} />}
               <ActionButton icon="print" label="印刷" iconOnly={narrow} disabled={!result.ok} onClick={() => window.print()} />
               {config && (
                 <ActionButton icon="share" label="共有する" iconOnly={narrow} buttonRef={shareButton} disabled={!result.ok} onClick={() => setShareOpen(true)} />
@@ -725,6 +542,7 @@ export function App({ config = DEFAULT_CONFIG, goTo = (url) => window.location.a
   const page = (
     <>
       {app}
+      {importOpen && <ImportDialog onClose={closeImport} onApply={applyImport} />}
       {config && shareOpen && (
         <ShareDialog
           chords={shareChords}
