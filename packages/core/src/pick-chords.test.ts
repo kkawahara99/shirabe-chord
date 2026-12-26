@@ -66,6 +66,17 @@ describe("pickChords: 拾い出し", () => {
     expect(symbols("C-G-Am")).toEqual(["C", "G", "Am"]);
   });
 
+  it("空白の後の on＋音名は、前の語のベース音にする", () => {
+    expect(symbols("C onG")).toEqual(["C/G"]);
+    expect(symbols("Am7　onF# C(add9) onE")).toEqual(["Am7/F#", "Cadd9/E"]);
+    expect(symbols("C onBb")).toEqual(["C/Bb"]);
+    // 音名の後ろに英字が続くのは英単語。前のコードを巻き込まない
+    expect(symbols("C onAir")).toEqual(["C"]);
+    // 前後とも空白の on と、改行をまたぐ on はつながない
+    expect(symbols("C on G")).toEqual(["C", "G"]);
+    expect(symbols("C\nonG")).toEqual(["C"]);
+  });
+
   it("語の末尾のカンマは区切りにする", () => {
     expect(symbols("C, G, Am,")).toEqual(["C", "G", "Am"]);
   });
@@ -127,12 +138,20 @@ describe("pickChords: 別表記", () => {
     ["C(onE)", "C/E"],
     ["ConF#", "C/F#"],
     ["AmonG", "Am/G"],
+    ["C7M", "CM7"],
+    ["C7M/G", "CM7/G"],
+    ["C7MonE", "CM7/E"],
+    ["C7M(9)", "CM7(9)"],
+    ["C7M#11", "CM7(#11)"],
+    ["Dm7M", "DmM7"],
+    ["C(7M)", "CM7"],
+    ["Dm (7M)", "DmM7"],
   ])("%s を %s に読み替える", (written, expected) => {
     expect(symbols(written)).toEqual([expected]);
   });
 
   it("三和音への読み替えは根音の直後だけ。ほかの位置の M・maj は黙って消さず、読めない候補にする", () => {
-    expect(symbols("C7M C7M/G Dm7M C7maj CmM Cmmaj")).toEqual(["?C7M", "?C7M/G", "?Dm7M", "?C7maj", "?CmM", "?Cmmaj"]);
+    expect(symbols("C7maj C6M CmM Cmmaj")).toEqual(["?C7maj", "?C6M", "?CmM", "?Cmmaj"]);
   });
 
   it("読み替えは表の順に重ねる（min7b5 は m7-5 になる）", () => {
@@ -195,7 +214,7 @@ describe("pickChords: 読めない候補と失敗", () => {
     );
   });
 
-  it.each([" ", "(", "-", "/", "C(", "C (", "C ", " /", "Key ", "CM", "A-", "Cadd"])(
+  it.each([" ", "(", "-", "/", "C(", "C (", "C ", " /", " on", "Key ", "CM", "A-", "Cadd"])(
     "上限いっぱいの意地悪な入力（%j の繰り返し）でも、すぐに返る",
     (unit) => {
       const text = unit.repeat(Math.floor(MAX_PICK_TEXT_LENGTH / unit.length));

@@ -31,15 +31,21 @@ const IGNORED: readonly RegExp[] = [
   /[xX]\d+/g,
 ];
 
-/** 連続する斜線は区切り。空白の後の斜線は、直後が音名のときだけ前の語につなぐ（`Am /G`）。 */
-function joinBassSlash(text: string): string {
-  return text.replace(/\/{2,}/g, "|").replace(/(?<![\s/])[^\S\r\n]+\/(?=[A-G])/g, "/");
+/**
+ * 連続する斜線は区切り。空白の後のベース音（`Am /G`・`C onG`）は前の語につなぐ。
+ * 斜線は直後が音名のとき、`on` は音名の後ろに英字が続かないとき（`onAir` は英単語）だけ。
+ */
+function joinBass(text: string): string {
+  return text
+    .replace(/\/{2,}/g, "|")
+    .replace(/(?<![\s/])[^\S\r\n]+\/(?=[A-G])/g, "/")
+    .replace(/(?<![\s/,])[^\S\r\n]+(?=on[A-G][#b]?(?![A-Za-z]))/g, "");
 }
 
 const WORD = /[A-Za-z0-9#+\-,/△Δø°]*/y;
 const BRACKETS = /[^\S\r\n]*\(([^()\r\n]*)\)/y;
 /** 語に含める括弧の中身（空白を詰めたあと）。ほかの括弧は区切りにする。 */
-const BRACKET_CONTENT = /^(?:[0-9#b+\-,]+|add9|sus4|maj7|Maj7|M7|on[A-G][#b]?)$/;
+const BRACKET_CONTENT = /^(?:[0-9#b+\-,]+|add9|sus4|maj7|Maj7|M7|7M|on[A-G][#b]?)$/;
 
 /** 語に分ける。根音で始まる語は、直後のコードの一部らしい括弧も含める。 */
 function splitWords(text: string): string[] {
@@ -85,6 +91,8 @@ const ALIASES: readonly (readonly [RegExp, string])[] = [
   [/^(?:maj|Maj|MAJ|M(?!aj|AJ|in))(?!\d)/, ""],
   [/min|Min/g, "m"],
   [/^-(?=7|\/|on|\(on|$)/, "m"],
+  // `7M` は M7 の別の書き方（`Dm7M` は mM7）。後ろの行が `M7#11` を読むので、先に直す
+  [/\(7M\)|7M(?=$|[/(#]|on)/g, "M7"],
   [/Maj7|MAJ7|[Δ△]7?/g, "M7"],
   [/maj9|Maj9/g, "M9"],
   [/sus(?!\d)/g, "sus4"],
@@ -114,7 +122,7 @@ export function pickChords(text: string): PickChordsResult {
   if (text.length > MAX_PICK_TEXT_LENGTH) return { ok: false, reason: "too-long" };
   // 空白でなく区切りに置き換える（空白にすると、前後の斜線や括弧がつながる）
   const cleaned = IGNORED.reduce((rest, pattern) => rest.replace(pattern, "|"), normalize(text));
-  const chords = splitWords(joinBassSlash(cleaned))
+  const chords = splitWords(joinBass(cleaned))
     .flatMap(splitChords)
     .filter((part) => CANDIDATE.test(part))
     .map(toPickedChord);
